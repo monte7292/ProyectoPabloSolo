@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel de Control - API MongoDB</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 1000px; margin: 0 auto; padding: 20px; background-color: #f5f5f5; }
+        .container { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        h1 { color: #333; text-align: center; }
+        
+        .controls { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+        button { 
+            padding: 10px 20px; 
+            font-size: 16px; 
+            cursor: pointer; 
+            border: none; 
+            border-radius: 5px; 
+            background-color: #007bff; 
+            color: white; 
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #0056b3; }
+        button.secondary { background-color: #6c757d; }
+        button.secondary:hover { background-color: #545b62; }
+        button.danger { background-color: #dc3545; }
+        button.danger:hover { background-color: #c82333; }
+        button.warning { background-color: #ffc107; color: #212529; }
+        button.warning:hover { background-color: #e0a800; }
+        button.success { background-color: #28a745; }
+        button.success:hover { background-color: #218838; }
+
+        #results { margin-top: 20px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 12px; border-bottom: 1px solid #ddd; text-align: left; }
+        th { background-color: #f8f9fa; font-weight: bold; }
+        tr:hover { background-color: #f1f1f1; }
+
+        .status-bar { text-align: center; margin-bottom: 15px; font-weight: bold; }
+        .loading { color: #666; font-style: italic; }
+        .error { color: red; }
+        .success { color: green; }
+
+        /* Modal Styles */
+        .modal { display: none; position: fixed; z-index: 1; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.4); }
+        .modal-content { background-color: #fefefe; margin: 15% auto; padding: 20px; border: 1px solid #888; width: 50%; border-radius: 8px; }
+        .close { color: #aaa; float: right; font-size: 28px; font-weight: bold; cursor: pointer; }
+        .close:hover { color: black; }
+        
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: bold; }
+        .form-group input, .form-group select { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        .action-btn { padding: 5px 10px; margin: 0 2px; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Panel de Gestión Escolar</h1>
+        
+        <div id="status" class="status-bar">Iniciando...</div>
+
+        <div class="controls">
+            <button onclick="loadData('profesores')">👨‍🏫 Profesores</button>
+            <button onclick="loadData('ausencias')">📅 Ausencias</button>
+            <button onclick="loadData('horarios')" class="secondary">🕒 Horarios (Solo ver)</button>
+            <button onclick="loadData('aulas')" class="secondary">🏫 Aulas (Solo ver)</button>
+            <button onclick="showDocs()" class="warning">📚 Documentación API</button>
+        </div>
+
+        <div id="action-area" style="text-align: right; margin-bottom: 10px; display: none;">
+            <button class="success" onclick="openModal()">+ Añadir Nuevo</button>
+        </div>
+
+        <div id="results">
+            <p style="text-align: center; color: #777;">Selecciona una opción arriba para ver los datos.</p>
+        </div>
+    </div>
+
+    <!-- Modal Form -->
+    <div id="modal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <h2 id="modal-title">Añadir Nuevo</h2>
+            <form id="data-form">
+                <input type="hidden" id="edit-id">
+                <div id="form-fields"></div>
+                <div style="text-align: right; margin-top: 20px;">
+                    <button type="button" class="secondary" onclick="closeModal()">Cancelar</button>
+                    <button type="submit" class="success">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Configuración dinámica de la URL de la API
+        // Si estamos en el puerto 3001 (servidor Node), usamos ruta relativa.
+        // Si estamos en otro puerto (ej: 5500 de Live Server), apuntamos al puerto 3001.
+        const API_PORT = '3001';
+        const API_BASE = (window.location.port === API_PORT) 
+            ? '/api' 
+            : `${window.location.protocol}//${window.location.hostname}:${API_PORT}/api`;
+
+        console.log(`🔌 Conectando a la API en: ${API_BASE}`);
+
+        let currentType = '';
+
+        async function checkStatus() {
+            try {
+                const res = await fetch('/api/profesores');
+                if(res.ok) {
+                    const statusEl = document.getElementById('status');
+                    statusEl.innerText = '✅ Conectado a la API';
+                    statusEl.className = 'status-bar success';
+                }
+            } catch (err) {
+                const statusEl = document.getElementById('status');
+                statusEl.innerText = '❌ Error de Conexión';
+                statusEl.className = 'status-bar error';
+            }
+        }
+
+        function showDocs() {
+            const resultsDiv = document.getElementById('results');
+            const actionArea = document.getElementById('action-area');
+            actionArea.style.display = 'none';
+
+            const urlBase = window.location.origin + '/api';
+
+            resultsDiv.innerHTML = `
+                <h2>📚 Documentación de la API</h2>
+                <p><strong>Base URL:</strong> <code>${urlBase}</code></p>
+                <p><strong>Cabeceras (Headers):</strong> Para POST/PUT usar <code>Content-Type: application/json</code></p>
+                
+                <hr>
+
+                <h3>👨‍🏫 Profesores</h3>
+                <ul>
+                    <li><strong>GET /profesores</strong>: Obtener lista de todos los profesores.</li>
+                    <li><strong>POST /profesores</strong>: Crear un nuevo profesor.
+                        <pre style="background:#eee; padding:10px; border-radius:5px;">
+{
+  "codigo": "P001",
+  "nombre": "Juan",
+  "apellidos": "García"
+}</pre>
+                    </li>
+                    <li><strong>PUT /profesores/:id</strong>: Actualizar profesor (usar ID de MongoDB).</li>
+                    <li><strong>DELETE /profesores/:id</strong>: Eliminar profesor.</li>
+                </ul>
+
+                <hr>
+
+                <h3>📅 Ausencias</h3>
+                <ul>
+                    <li><strong>GET /ausencias</strong>: Listar ausencias (incluye datos del profesor poblados).</li>
+                    <li><strong>POST /ausencias</strong>: Registrar ausencia.
+                        <pre style="background:#eee; padding:10px; border-radius:5px;">
+{
+  "profesor": "65c3f...", // ID válido de MongoDB de un profesor existente
+  "fecha": "2024-02-20",
+  "hora": "3º",
+  "tarea": "Repasar tema 4",
+  "grupo": "2º ESO A"
+}</pre>
+                    </li>
+                    <li><strong>PUT /ausencias/:id</strong>: Modificar ausencia.</li>
+                    <li><strong>DELETE /ausencias/:id</strong>: Borrar ausencia.</li>
+                </ul>
+
+                <hr>
+
+                <h3>🕒 Horarios y 🏫 Aulas</h3>
+                <ul>
+                    <li><strong>GET /horarios</strong>: Listar horarios (solo lectura).</li>
+                    <li><strong>GET /aulas</strong>: Listar aulas (solo lectura).</li>
+                </ul>
+            `;
+        }
+
+        async function loadData(type) {
+            currentType = type;
+            const resultsDiv = document.getElementById('results');
+            const actionArea = document.getElementById('action-area');
+            
+            resultsDiv.innerHTML = '<p class="loading">Cargando datos...</p>';
+            
+            // Mostrar botón "Añadir" solo para Profesores y Ausencias
+            if (['profesores', 'ausencias'].includes(type)) {
+                actionArea.style.display = 'block';
+            } else {
+                actionArea.style.display = 'none';
+            }
+
+            try {
+                const res = await fetch(`${API_BASE}/${type}`);
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({ error: res.statusText }));
+                    throw new Error(errData.error || `Error ${res.status}`);
+                }
+                const data = await res.json();
+                renderTable(type, data);
+            } catch (err) {
+                console.error(err);
+                resultsDiv.innerHTML = `<p class="error">Error cargando ${type}: ${err.message}</p>`;
+            }
+        }
+
+        function renderTable(type, data) {
+            const resultsDiv = document.getElementById('results');
+            
+            if (data.length === 0) {
+                resultsDiv.innerHTML = `<p>No hay datos disponibles para ${type}.</p>`;
+                return;
+            }
+
+            let html = `<h3>Listado de ${type.charAt(0).toUpperCase() + type.slice(1)} (${data.length})</h3>`;
+            html += '<table><thead><tr>';
+
+            let columns = [];
+            if (type === 'profesores') columns = ['Nombre', 'Apellidos', 'Código'];
+            else if (type === 'ausencias') columns = ['Profesor', 'Fecha', 'Hora', 'Tarea', 'Grupo'];
+            else if (type === 'horarios') columns = ['Profesor', 'Aula', 'Día', 'Hora', 'Tipo'];
+            else if (type === 'aulas') columns = ['Nombre', 'Código'];
+
+            columns.forEach(col => html += `<th>${col}</th>`);
+            
+            // Columna de acciones solo para editables
+            if (['profesores', 'ausencias'].includes(type)) {
+                html += '<th>Acciones</th>';
+            }
+            
+            html += '</tr></thead><tbody>';
+
+            data.forEach(item => {
+                html += '<tr>';
+                if (type === 'profesores') {
+                    html += `<td>${item.nombre}</td><td>${item.apellidos}</td><td>${item.codigo}</td>`;
+                } else if (type === 'ausencias') {
+                    const nombreProf = item.profesor ? `${item.profesor.nombre} ${item.profesor.apellidos}` : 'Desconocido (ID: ' + item.profesor + ')';
+                    html += `<td>${nombreProf}</td><td>${item.fecha}</td><td>${item.hora}</td><td>${item.tarea}</td><td>${item.grupo}</td>`;
+                } else if (type === 'horarios') {
+                    const nombreProf = item.profesor ? `${item.profesor.nombre} ${item.profesor.apellidos}` : 'Desconocido';
+                    const nombreAula = item.aula ? item.aula.nombre : 'Sin aula';
+                    html += `<td>${nombreProf}</td><td>${nombreAula}</td><td>${item.diaSemana}</td><td>${item.hora}</td><td>${item.tipo}</td>`;
+                } else if (type === 'aulas') {
+                    html += `<td>${item.nombre}</td><td>${item.codigo}</td>`;
+                }
+
+                if (['profesores', 'ausencias'].includes(type)) {
+                    // Pasamos el objeto completo como string para editar (simplificado)
+                    const itemStr = JSON.stringify(item).replace(/"/g, '&quot;');
+                    html += `
+                        <td>
+                            <button class="warning action-btn" onclick="openModal('${item._id}', ${itemStr})">✏️</button>
+                            <button class="danger action-btn" onclick="deleteItem('${item._id}')">🗑️</button>
+                        </td>
+                    `;
+                }
+                html += '</tr>';
+            });
+
+            html += '</tbody></table>';
+            resultsDiv.innerHTML = html;
+        }
+
+        // --- CRUD Operations ---
+
+        async function deleteItem(id) {
+            if(!confirm('¿Estás seguro de eliminar este registro?')) return;
+
+            try {
+                const res = await fetch(`${API_BASE}/${currentType}/${id}`, { method: 'DELETE' });
+                if(res.ok) {
+                    loadData(currentType); // Recargar tabla
+                } else {
+                    alert('Error al eliminar');
+                }
+            } catch(e) { console.error(e); alert('Error de red'); }
+        }
+
+        // --- Modal Logic ---
+
+        function openModal(id = null, item = null) {
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modal-title');
+            const editId = document.getElementById('edit-id');
+            const formFields = document.getElementById('form-fields');
+
+            modal.style.display = "block";
+            formFields.innerHTML = '';
+            
+            if (id) {
+                title.innerText = `Editar ${currentType.slice(0, -1)}`;
+                editId.value = id;
+            } else {
+                title.innerText = `Añadir Nuevo ${currentType.slice(0, -1)}`;
+                editId.value = '';
+            }
+
+            // Generar campos según el tipo
+            if (currentType === 'profesores') {
+                createField(formFields, 'nombre', 'Nombre', item?.nombre);
+                createField(formFields, 'apellidos', 'Apellidos', item?.apellidos);
+                createField(formFields, 'codigo', 'Código', item?.codigo);
+            } else if (currentType === 'ausencias') {
+                // Para ausencias necesitamos el ID del profesor
+                const profId = item?.profesor?._id || item?.profesor || '';
+                createField(formFields, 'profesor', 'ID Profesor (MongoID)', profId);
+                createField(formFields, 'fecha', 'Fecha (YYYY-MM-DD)', item?.fecha, 'date');
+                createField(formFields, 'hora', 'Hora (1º, 2º...)', item?.hora);
+                createField(formFields, 'tarea', 'Tarea', item?.tarea);
+                createField(formFields, 'grupo', 'Grupo', item?.grupo);
+            }
+        }
+
+        function createField(container, name, label, value = '', type = 'text') {
+            const div = document.createElement('div');
+            div.className = 'form-group';
+            div.innerHTML = `
+                <label for="${name}">${label}</label>
+                <input type="${type}" id="${name}" name="${name}" value="${value || ''}" required>
+            `;
+            container.appendChild(div);
+        }
+
+        function closeModal() {
+            document.getElementById('modal').style.display = "none";
+        }
+
+        // Handle Form Submit
+        document.getElementById('data-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('edit-id').value;
+            const formData = new FormData(e.target);
+            const data = {};
+            
+            // Recoger datos manualmente de los inputs generados
+            const inputs = document.getElementById('form-fields').querySelectorAll('input');
+            inputs.forEach(input => data[input.name] = input.value);
+
+            const method = id ? 'PUT' : 'POST';
+            const url = id ? `${API_BASE}/${currentType}/${id}` : `${API_BASE}/${currentType}`;
+
+            try {
+                const res = await fetch(url, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                if(res.ok) {
+                    closeModal();
+                    loadData(currentType);
+                } else {
+                    const err = await res.json();
+                    alert('Error: ' + (err.error || 'Error desconocido'));
+                }
+            } catch(e) { console.error(e); alert('Error de red'); }
+        });
+
+        // Close modal clicking outside
+        window.onclick = function(event) {
+            const modal = document.getElementById('modal');
+            if (event.target == modal) modal.style.display = "none";
+        }
+
+        checkStatus();
+    </script>
+</body>
+</html>
